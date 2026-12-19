@@ -125,6 +125,7 @@ export class ToolRegistry {
         ? {
             claim() {
               claimed = true;
+              clock.claim();
             },
             start() {
               clock.start();

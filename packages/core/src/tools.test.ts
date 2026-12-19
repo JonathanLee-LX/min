@@ -102,6 +102,31 @@ describe("ToolRegistry", () => {
     expect(marks).toEqual(["start"]);
     expect(kept.durationMs).toBe(5);
 
+    marks.length = 0;
+    registry.register(
+      defineTool({
+        name: "gated",
+        description: "claims before the body",
+        inputSchema: z.object({}),
+        async execute(_input, ctx) {
+          ctx.onBodyStart?.claim();
+          ctx.onBodyStart?.start();
+          return { content: "gated" };
+        },
+      }),
+    );
+    await registry.execute("gated", {}, {
+      onBodyStart: {
+        claim() {
+          marks.push("claim");
+        },
+        start() {
+          marks.push("start");
+        },
+      },
+    });
+    expect(marks).toEqual(["claim", "start"]);
+
     const [fast, slow] = await Promise.all([
       registry.execute("fast", {}),
       registry.execute("slow", {}),
