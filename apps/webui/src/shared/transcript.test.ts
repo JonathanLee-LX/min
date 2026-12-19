@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { activityLabel, linesFromMessages, summarizeToolCall } from "./transcript.js";
+import { activityLabel, finishToolLine, linesFromMessages, summarizeToolCall } from "./transcript.js";
 
 describe("transcript", () => {
   it("rebuilds user, assistant, and tool lines from session messages", () => {
@@ -48,6 +48,62 @@ describe("transcript", () => {
     expect(rendered).not.toContain("a".repeat(64));
     expect(rendered).not.toMatch(/base64/i);
     expect(summarizeToolCall("read_file", { file_path: "README.md" })).toBe("read_file  README.md");
+    expect(linesFromMessages([
+      {
+        role: "assistant",
+        content: [{ type: "tool_call", name: "bash", arguments: { command: "ls" } }],
+      },
+      {
+        role: "tool",
+        content: [{ type: "tool_result", content: "a\nb", isError: false }],
+      },
+    ])[0]).not.toHaveProperty("durationMs");
+  });
+
+  it("stamps each call's recorded duration and does not invent one", () => {
+    const lines = linesFromMessages([
+      {
+        role: "assistant",
+        content: [
+          { type: "tool_call", id: "fast", name: "bash", arguments: { command: "true" } },
+          { type: "tool_call", id: "slow", name: "bash", arguments: { command: "sleep 1" } },
+          { type: "tool_call", id: "old", name: "read_file", arguments: { path: "a.ts" } },
+        ],
+      },
+      {
+        role: "tool",
+        content: [
+          { type: "tool_result", toolCallId: "slow", content: "S", durationMs: 80 },
+          { type: "tool_result", toolCallId: "fast", content: "F", durationMs: 12 },
+          { type: "tool_result", toolCallId: "old", content: "legacy" },
+        ],
+      },
+    ]);
+    const tools = lines.filter((line) => line.kind === "tool");
+    expect(tools.map((line) => [line.text, line.durationMs])).toEqual([
+      ["bash  true", 12],
+      ["bash  sleep 1", 80],
+      ["read_file  a.ts", undefined],
+    ]);
+    expect(tools[2]).not.toHaveProperty("durationMs");
+  });
+
+  it("stores a final duration on the open row and leaves an earlier row", () => {
+    const next = finishToolLine(
+      [
+        { kind: "tool", toolCallId: "sleep", text: "bash  sleep 4", durationMs: 4147 },
+        { kind: "tool", toolCallId: "sleep", text: "bash  sleep 12", liveStartedAt: 50 },
+        { kind: "tool", toolCallId: "other", text: "glob", liveStartedAt: 10 },
+      ],
+      "sleep",
+      12_000,
+    );
+    expect(next[0]).toMatchObject({ durationMs: 4147 });
+    expect(next[0]).not.toHaveProperty("liveStartedAt");
+    expect(next[1]).toMatchObject({ durationMs: 12_000 });
+    expect(next[1]).not.toHaveProperty("liveStartedAt");
+    expect(next[2]).toMatchObject({ liveStartedAt: 10 });
+    expect(next[2]).not.toHaveProperty("durationMs");
   });
 
   it("names the activity the same way as the terminal", () => {

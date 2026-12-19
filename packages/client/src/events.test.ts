@@ -48,6 +48,56 @@ describe("createEventTranslator", () => {
     expect(t.push({ type: "turn_start", turn: 1 })).toEqual([]);
   });
 
+  it("copies a recorded tool duration and leaves a missing one off the event", () => {
+    const t = createEventTranslator();
+    t.push({
+      type: "tool_call",
+      toolCall: { type: "tool_call", id: "c1", name: "bash", arguments: {} },
+    });
+    expect(
+      t.push({
+        type: "tool_result",
+        toolCallId: "c1",
+        content: "ok",
+        isError: false,
+        durationMs: 12,
+      }),
+    ).toMatchObject([{ type: "tool_end", durationMs: 12 }]);
+
+    const bare = createEventTranslator();
+    bare.push({
+      type: "tool_call",
+      toolCall: { type: "tool_call", id: "c2", name: "bash", arguments: {} },
+    });
+    const [event] = bare.push({
+      type: "tool_result",
+      toolCallId: "c2",
+      content: "ok",
+      isError: true,
+    });
+    expect(event).toMatchObject({ type: "tool_end", ok: false });
+    expect(event).not.toHaveProperty("durationMs");
+  });
+
+  it("marks a running body without storing a duration", () => {
+    const t = createEventTranslator();
+    expect(
+      t.push({
+        type: "tool_call",
+        phase: "running",
+        toolCall: { type: "tool_call", id: "c1", name: "bash", arguments: { command: "sleep 1" } },
+      }),
+    ).toEqual([
+      {
+        type: "tool_start",
+        name: "bash",
+        args: { command: "sleep 1" },
+        toolCallId: "c1",
+        running: true,
+      },
+    ]);
+  });
+
   it("keeps the full tool output and clips only the one-line preview", () => {
     const t = createEventTranslator();
     t.push({
